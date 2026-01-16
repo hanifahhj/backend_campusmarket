@@ -1,0 +1,138 @@
+version: "3.8"
+
+services:
+  # =======================
+  # USER SERVICE (Java + Postgres)
+  # =======================
+  user-db:
+    image: postgres:15
+    container_name: user-db-new
+    environment:
+      POSTGRES_DB: userdb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5433:5432"
+    volumes:
+      - user-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # GUI untuk Postgres
+  pgadmin:
+    image: dpage/pgadmin4
+    container_name: pgadmin-gui
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@admin.com
+      PGADMIN_DEFAULT_PASSWORD: root
+    ports:
+      - "5050:80"
+    depends_on:
+      - user-db
+
+  user-service:
+    build: ./user-service
+    container_name: user-service-new
+    ports:
+      - "8091:8080"
+    depends_on:
+      user-db:
+        condition: service_healthy
+
+  # =======================
+  # PRODUCT SERVICE (Node.js + MongoDB)
+  # =======================
+  product-db:
+    image: mongo:7
+    container_name: product-db-new
+    ports:
+      - "27018:27017"
+    volumes:
+      - product-db-data:/data/db
+
+  # GUI untuk MongoDB
+  mongo-express:
+    image: mongo-express
+    container_name: mongo-gui
+    ports:
+      - "8081:8081"
+    environment:
+      ME_CONFIG_MONGODB_SERVER: product-db
+      ME_CONFIG_MONGODB_PORT: 27017
+    depends_on:
+      - product-db
+
+  product-service:
+    build: ./product-service
+    container_name: product-service-new
+    ports:
+      - "8092:3000"
+    volumes:
+      # TAMBAHKAN DUA BARIS INI:
+      # Format: ./lokasi_folder_di_laptop : /lokasi_folder_di_container
+      - ./product-service/uploads:/app/uploads  
+    depends_on:
+      - product-db
+
+  # =======================
+  # CART & ORDER SERVICE (Go + MySQL)
+  # =======================
+  cart-order-db:
+    image: mysql:8
+    container_name: cart-order-db-new
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: cartorderdb
+    ports:
+      - "3307:3306"
+    volumes:
+      - cart-order-db-data:/var/lib/mysql
+    healthcheck:
+      test: "mysqladmin ping -h localhost -u root -proot"
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+
+  # GUI untuk MySQL
+  phpmyadmin:
+    image: phpmyadmin
+    container_name: mysql-gui
+    environment:
+      PMA_HOST: cart-order-db
+      MYSQL_ROOT_PASSWORD: root
+    ports:
+      - "8082:80"
+    depends_on:
+      - cart-order-db
+
+  cart-order-service:
+    build: ./cart-order-service
+    container_name: cart-order-service-new
+    ports:
+      - "8093:3000"
+    depends_on:
+      cart-order-db:
+        condition: service_healthy
+    restart: on-failure 
+
+  # =======================
+  # CHAT & REVIEW SERVICE (Python + Firebase)
+  # =======================
+  # Note: Firebase adalah Cloud Service, jadi tidak butuh GUI container lokal
+  chat-review-service:
+    build: ./chat-review-service
+    container_name: chat-review-service-new
+    ports:
+      - "8094:8084"
+    command: uvicorn main:app --host 0.0.0.0 --port 8084
+    depends_on:
+      - product-service
+
+volumes:
+  user-db-data:
+  product-db-data:
+  cart-order-db-data:
